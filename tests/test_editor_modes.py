@@ -11,6 +11,7 @@ class EditorModeTests(unittest.TestCase):
             def __init__(self):
                 self.settings = {"realtime": True, "viewport_percent": 92, "effects_quality": 4}
                 self.invalidations = 0
+                self.fail_key = None
 
             def identity(self):
                 return "editor-one"
@@ -19,6 +20,8 @@ class EditorModeTests(unittest.TestCase):
                 return self.settings[key]
 
             def write(self, key, value):
+                if key == self.fail_key:
+                    raise RuntimeError("Injected mode write failure")
                 self.settings[key] = value
 
             def invalidate_viewport(self):
@@ -42,3 +45,8 @@ class EditorModeTests(unittest.TestCase):
                     controller.restore("editor-two")
                 EditorModes(journal, editor).restore("editor-one")
                 self.assertEqual(editor.settings, before)
+            editor.fail_key = "effects_quality"
+            with self.assertRaisesRegex(RuntimeError, "Injected mode write failure"):
+                controller.enter("construction", "editor-one")
+            self.assertEqual(editor.settings, before)
+            self.assertFalse(journal.exists())

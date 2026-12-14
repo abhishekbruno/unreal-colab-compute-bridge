@@ -33,13 +33,20 @@ class EditorModes:
             raise ValueError("Editor reported invalid setting values")
         Ledger.publish(self.journal, canonical(dict(identity=identity, mode=mode,
                                                     original=before, target=target)))
-        for key, value in target.items():
-            self.check_identity(identity)
-            if self.editor.read(key) != before[key]:
-                raise ValueError("Viewport settings changed before application")
-            self.editor.write(key, value)
-            if self.editor.read(key) != value:
-                raise RuntimeError("Could not verify editor setting")
+        try:
+            for key, value in target.items():
+                self.check_identity(identity)
+                if self.editor.read(key) != before[key]:
+                    raise ValueError("Viewport settings changed before application")
+                self.editor.write(key, value)
+                if self.editor.read(key) != value:
+                    raise RuntimeError("Could not verify editor setting")
+        except Exception:
+            try:
+                self.restore(identity)
+            except Exception as error:
+                raise RuntimeError("Mode application failed and the recovery journal was retained") from error
+            raise
 
     def render_once(self, identity):
         saved = read_json(self.journal.read_bytes())

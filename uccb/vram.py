@@ -18,13 +18,15 @@ def telemetry():
         return {"source": None, "adapters": [], "dxgi_budget_bytes": None}
     try:
         result = subprocess.run(
-            [command, "--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu", "--format=csv,noheader,nounits"],
+            [command, "--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw,clocks.gr",
+             "--format=csv,noheader,nounits"],
             capture_output=True, text=True, check=True, timeout=3,
         )
         adapters = [dict(name=name.strip(), global_used_mib=optional_number(used),
                          capacity_mib=optional_number(capacity), gpu_percent=optional_number(utilization),
-                         temperature_c=optional_number(temperature))
-                    for name, used, capacity, utilization, temperature in
+                         temperature_c=optional_number(temperature), power_watts=optional_number(power),
+                         graphics_clock_mhz=optional_number(clock))
+                    for name, used, capacity, utilization, temperature, power, clock in
                     csv.reader(result.stdout.splitlines())]
     except (OSError, subprocess.SubprocessError, ValueError):
         return {"source": None, "adapters": [], "dxgi_budget_bytes": None}
