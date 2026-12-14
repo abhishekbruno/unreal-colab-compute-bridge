@@ -1,0 +1,187 @@
+"""Run a preliminary viewport comparison in the disposable PerformanceLab."""
+import csv
+from datetime import datetime, timezone
+import json
+import math
+import os
+from pathlib import Path
+import re
+import sys
+import time
+
+import unreal
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from uccb.benchmark import frame_statistics
+from uccb.dxgi import adapter_luid, process_memory
+
+project = Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.get_project_file_path())).resolve()
+folder = project.parent
+if project.name != "UCCB_PerformanceLab.uproject" or not (folder / "uccb-lab.json").is_file():
+    raise RuntimeError("Expected the disposable PerformanceLab project")
+if (folder / "preliminary.json").exists():
+    raise RuntimeError("Use a fresh lab directory for each run")
+
+editor = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+world = editor.get_editor_world()
+world_name = world.get_path_name() if world else ""
+if not world_name.startswith("/Temp/Untitled"):
+    raise RuntimeError("Expected a new unsaved editor world")
+actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+viewport = editor.get_level_viewport_size()
+if viewport.x < 100 or viewport.y < 100:
+    raise RuntimeError("A live level viewport is required")
+
+system = unreal.SystemLibrary
+profiles = {
+    "baseline": {},
+    "eco": {"r.Editor.Viewport.ScreenPercentageMode.RealTime": 0,
+            "r.Editor.Viewport.ScreenPercentage": 65, "sg.ShadowQuality": 1, "sg.EffectsQuality": 1},
+    "balanced": {"r.Editor.Viewport.ScreenPercentageMode.RealTime": 0,
+                 "r.Editor.Viewport.ScreenPercentage": 80, "sg.ShadowQuality": 2, "sg.EffectsQuality": 2},
+}
+keys = sorted(set().union(*profiles.values()))
+original = {key: system.get_console_variable_int_value(key) for key in keys}
+if not 25 <= original["r.Editor.Viewport.ScreenPercentage"] <= 200:
+    raise RuntimeError("Editor viewport screen-percentage control unavailable")
+
+
+def cvars(values):
+    current_size = editor.get_level_viewport_size()
+    if editor.get_editor_world() != world or (current_size.x, current_size.y) != (viewport.x, viewport.y):
+        raise RuntimeError("World or viewport changed during the trial")
+    for key, value in values.items():
+        if system.get_console_variable_int_value(key) != value:
+            system.execute_console_command(world, f"{key} {value}")
+        if system.get_console_variable_int_value(key) != value:
+            raise RuntimeError(f"Could not verify {key}")
+
+
+def spawn_mesh(mesh, x, y, z, scale):
+    actor = actors.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(x, y, z))
+    actor.static_mesh_component.set_static_mesh(mesh)
+    actor.set_actor_scale3d(unreal.Vector(*scale))
+
+
+cube = unreal.load_asset("/Engine/BasicShapes/Cube")
+sphere = unreal.load_asset("/Engine/BasicShapes/Sphere")
+if cube is None or sphere is None:
+    raise RuntimeError("Engine primitives unavailable")
+
+log = (folder / "lab.log").read_text(encoding="utf-8", errors="replace")
+chosen = re.findall(r"Chosen D3D12 Adapter Id = (\d+)", log)
+if not chosen:
+    raise RuntimeError("The lab must run with D3D12 and a dedicated log")
+hardware = re.findall(
+    rf"Found D3D12 adapter {chosen[-1]}: (.*?) \(VendorId: ([0-9a-fA-F]+), DeviceId: ([0-9a-fA-F]+)",
+    log,
+)
+if len(set(hardware)) != 1 or not hardware:
+    raise RuntimeError("Could not identify the selected D3D12 adapter")
+name, vendor, device = hardware[-1]
+luid = adapter_luid(name, int(vendor, 16), int(device, 16))
+(folder / "dxgi-startup.json").write_text(json.dumps({
+    "utc": datetime.now(timezone.utc).isoformat(),
+    "adapter": name,
+    "world": world_name,
+    "local": process_memory(*luid),
+    "shared": process_memory(*luid, shared=True),
+}, indent=2), encoding="utf-8")
+
+spawn_mesh(cube, 0, 0, -55, (32, 32, 1))
+for i in range(12):
+    for j in range(12):
+        x, y = (i - 5.5) * 225, (j - 5.5) * 225
+        height = 1 + ((i * 3 + j * 7) % 9) / 2
+        if (i + j) % 3:
+            spawn_mesh(cube, x, y, 50 * height, (1.4, 1.4, height))
+        else:
+            spawn_mesh(sphere, x, y, height * 21, (0.85, 0.85, height * 0.6))
+light = actors.spawn_actor_from_class(
+    unreal.DirectionalLight, unreal.Vector(0, 0, 500), unreal.Rotator(pitch=-42, yaw=30))
+light.get_component_by_class(unreal.DirectionalLightComponent).set_mobility(unreal.ComponentMobility.MOVABLE)
+
+manifest = {
+    "tier": "preliminary primitives",
+    "mesh_actors": 145,
+    "movable_directional_lights": 1,
+    "camera": {"path": "orbit", "radius_cm": 2500, "height_cm": 1250, "measurement_seconds": 8},
+    "viewport": [viewport.x, viewport.y],
+    "world": world_name,
+    "pid": os.getpid(),
+    "adapter": name,
+    "profiles": profiles,
+    "original": original,
+}
+(folder / "scene-manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+results, frames, samples = [], [], []
+order = ["baseline", "eco", "balanced", "restored"]
+started = time.perf_counter()
+last_sample = 0
+handle = None
+
+
+def finish(error=None):
+    restoration = None
+    try:
+        cvars(original)
+        restoration = True
+    except Exception as failure:
+        restoration = str(failure)
+    finally:
+        unreal.unregister_slate_post_tick_callback(handle)
+        unreal.EditorPythonScripting.set_keep_python_script_alive(False)
+    with (folder / "preliminary-frames.csv").open("x", newline="", encoding="utf-8") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["trial", "utc", "pid", "source", "interval_ms"])
+        for outcome in results:
+            writer.writerows(outcome.pop("frames"))
+    summary = {"manifest": manifest, "trials": results, "restored": restoration, "error": error}
+    (folder / "preliminary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+
+
+def tick(delta):
+    global started, last_sample
+    try:
+        if not 0 < delta < 10:
+            raise RuntimeError("Invalid Slate tick interval")
+        now = time.perf_counter()
+        elapsed = now - started
+        profile = order[len(results)]
+        phase = min(1, max(0, (elapsed - 8) / 8)) * math.tau
+        editor.set_level_viewport_camera_info(
+            unreal.Vector(2500 * math.cos(phase), 2500 * math.sin(phase), 1250),
+            unreal.Rotator(pitch=-25, yaw=180 + math.degrees(phase)),
+        )
+        unreal.EditorLevelLibrary.editor_invalidate_viewports()
+        if elapsed < 8:
+            return
+        stamp = datetime.now(timezone.utc).isoformat()
+        frames.append([profile, stamp, os.getpid(), "Unreal Slate post-tick delta", delta * 1000])
+        if elapsed - last_sample >= 1:
+            local = process_memory(*luid)
+            shared = process_memory(*luid, shared=True)
+            samples.append(dict(utc=stamp, elapsed_seconds=elapsed, local=local, shared=shared))
+            if local["budget_bytes"] <= 0 or local["used_bytes"] >= 0.95 * local["budget_bytes"]:
+                raise RuntimeError("Stopped at the local GPU memory safety threshold")
+            last_sample = elapsed
+        if elapsed < 16:
+            return
+        summary = frame_statistics(row[-1] for row in frames) if len(frames) >= 100 else None
+        results.append(dict(profile=profile, frame_count=len(frames), frames=frames.copy(),
+                            slate_tick_statistics=summary, memory=samples.copy()))
+        frames.clear()
+        samples.clear()
+        if len(results) == len(order):
+            finish()
+            return
+        cvars(original | profiles.get(order[len(results)], {}))
+        started = time.perf_counter()
+        last_sample = 0
+    except Exception as exc:
+        finish(str(exc))
+
+
+cvars(original)
+unreal.EditorPythonScripting.set_keep_python_script_alive(True)
+handle = unreal.register_slate_post_tick_callback(tick)
