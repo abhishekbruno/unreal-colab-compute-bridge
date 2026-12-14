@@ -54,6 +54,11 @@ function update(event) {
   byId("adapter").textContent = gpu.name || "";
   byId("sample").textContent = `Sampled ${new Date(lastSample).toLocaleTimeString()} · Windows host counters · ${sample.gpu.source || "GPU source unavailable"}`;
   showLedger(sample.ledger);
+  const residency = Object.entries(sample.residency);
+  if (residency.length) {
+    byId("residency").textContent = "Fixture textures · " + residency.map(([mode, kib]) =>
+      mode.replaceAll("_", " ") + " " + (kib === null ? "Unavailable" : number(kib / 1024, " MiB"))).join(" · ");
+  }
   showBenchmark(sample.benchmark);
   const canvas = byId("history");
   const chart = canvas.getContext("2d");

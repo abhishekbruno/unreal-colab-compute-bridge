@@ -26,6 +26,10 @@ if type(cycles) is not int or not 1 <= cycles <= 3:
     raise ValueError("PerformanceLab supports one to three cycles")
 control = config.get("fresh_control")
 isolate = config.get("isolate_settings", False)
+residency = config.get("texture_residency", False)
+release_pins = residency and config.get("release_fixture_pins", False)
+if residency and (isolate or control or cycles != 1):
+    raise ValueError("Texture residency requires its dedicated one-cycle comparison")
 if control not in (None, "baseline", "eco", "balanced") or control and cycles != 1:
     raise ValueError("A fresh-process control requires one selected profile")
 if (folder / "preliminary.json").exists():
@@ -57,10 +61,23 @@ if isolate:
         "shadows_only": {"sg.ShadowQuality": 1},
         "effects_only": {"sg.EffectsQuality": 1},
     })
+if residency and not release_pins:
+    profiles = {"baseline": {}, "memory_saving": {
+        "r.Streaming.MipBias": 2, "r.Streaming.UsePerTextureBias": 0}}
+elif release_pins:
+    profiles = {"baseline": {}, "memory_saving": {}}
 keys = sorted(set().union(*profiles.values()))
-original = {key: system.get_console_variable_int_value(key) for key in keys}
+
+
+def read_cvar(key):
+    if key == "r.Streaming.MipBias":
+        return system.get_console_variable_float_value(key)
+    return system.get_console_variable_int_value(key)
+
+
+original = {key: read_cvar(key) for key in keys}
 changes = []
-if not 25 <= original["r.Editor.Viewport.ScreenPercentage"] <= 200:
+if not residency and not 25 <= original["r.Editor.Viewport.ScreenPercentage"] <= 200:
     raise RuntimeError("Editor viewport screen-percentage control unavailable")
 
 
@@ -68,14 +85,14 @@ def cvars(values):
     if editor.get_editor_world() != world:
         raise RuntimeError("World changed during the trial")
     for key, value in values.items():
-        previous = system.get_console_variable_int_value(key)
+        previous = read_cvar(key)
         if previous != value:
             before = process_memory(*luid)
             system.execute_console_command(world, f"{key} {value}")
             changes.append(dict(utc=datetime.now(timezone.utc).isoformat(), setting=key,
                                 original=previous, requested=value, before=before,
                                 immediately_after=process_memory(*luid)))
-        if system.get_console_variable_int_value(key) != value:
+        if read_cvar(key) != value:
             raise RuntimeError(f"Could not verify {key}")
 
 
@@ -83,6 +100,7 @@ def spawn_mesh(mesh, x, y, z, scale):
     actor = actors.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(x, y, z))
     actor.static_mesh_component.set_static_mesh(mesh)
     actor.set_actor_scale3d(unreal.Vector(*scale))
+    return actor
 
 
 cube = unreal.load_asset("/Engine/BasicShapes/Cube")
@@ -110,21 +128,32 @@ luid = adapter_luid(name, int(vendor, 16), int(device, 16))
     "shared": process_memory(*luid, shared=True),
 }, indent=2), encoding="utf-8")
 
+resident_materials, texture_metadata = [], []
+eligible_components = []
+if residency:
+    from unreal_smoke.residency_scene import materials
+
+    resident_materials, texture_metadata = materials(folder)
 spawn_mesh(cube, 0, 0, -55, (32, 32, 1))
 for i in range(12):
     for j in range(12):
         x, y = (i - 5.5) * 225, (j - 5.5) * 225
         height = 1 + ((i * 3 + j * 7) % 9) / 2
         if (i + j) % 3:
-            spawn_mesh(cube, x, y, 50 * height, (1.4, 1.4, height))
+            actor = spawn_mesh(cube, x, y, 50 * height, (1.4, 1.4, height))
         else:
-            spawn_mesh(sphere, x, y, height * 21, (0.85, 0.85, height * 0.6))
+            actor = spawn_mesh(sphere, x, y, height * 21, (0.85, 0.85, height * 0.6))
+        if resident_materials:
+            actor.static_mesh_component.set_material(0, resident_materials[(i * 12 + j) % len(resident_materials)])
+            if len(eligible_components) < len(resident_materials):
+                eligible_components.append(actor.static_mesh_component)
 light = actors.spawn_actor_from_class(
     unreal.DirectionalLight, unreal.Vector(0, 0, 500), unreal.Rotator(pitch=-42, yaw=30))
 light.get_component_by_class(unreal.DirectionalLightComponent).set_mobility(unreal.ComponentMobility.MOVABLE)
 
 manifest = {
-    "tier": "preliminary primitives",
+    "tier": "texture residency fixture" if residency else "preliminary primitives",
+    "source_textures": texture_metadata,
     "mesh_actors": 145,
     "movable_directional_lights": 1,
     "camera": {"path": "orbit", "radius_cm": 2500, "height_cm": 1250, "measurement_seconds": 8},
@@ -135,10 +164,17 @@ manifest = {
     "profiles": profiles,
     "original": original,
     "fresh_control": control,
+    "release_fixture_pins": release_pins,
 }
+if residency:
+    manifest["streaming_settings"] = {key: read_cvar(key) for key in (
+        "r.TextureStreaming", "r.Streaming.PoolSize", "r.Streaming.MipBias",
+        "r.Streaming.UsePerTextureBias", "r.Streaming.LimitPoolSizeToVRAM")}
 (folder / "scene-manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 results, frames, samples = [], [], []
-if isolate:
+if residency:
+    order = ["baseline", "memory_saving", "restored"]
+elif isolate:
     if control or cycles != 1:
         raise ValueError("Isolated settings require a single cycle and no fresh control")
     settings = ["screen_percentage_only", "shadows_only", "effects_only"]
@@ -152,10 +188,26 @@ last_sample = 0
 handle = None
 
 
+def set_fixture_pins(enabled):
+    if editor.get_editor_world() != world:
+        raise RuntimeError("World changed before fixture pin action")
+    if enabled:
+        memory = process_memory(*luid)
+        if memory["budget_bytes"] <= 0 or memory["used_bytes"] >= 0.75 * memory["budget_bytes"]:
+            raise RuntimeError("Too little headroom to pin the eight disposable textures")
+    for component in eligible_components:
+        if component.get_editor_property("force_mip_streaming") != enabled:
+            component.set_editor_property("force_mip_streaming", enabled)
+        if component.get_editor_property("force_mip_streaming") != enabled:
+            raise RuntimeError("Could not verify fixture streaming pin")
+
+
 def finish(error=None):
     restoration = None
     try:
         cvars(original)
+        if release_pins:
+            set_fixture_pins(True)
         restoration = True
     except Exception as failure:
         restoration = str(failure)
@@ -212,12 +264,19 @@ def tick(delta):
         results.append(dict(profile=profile, cycle=cycle, frame_count=len(frames), frames=frames.copy(),
                             first_sample_utc=frames[0][2], last_sample_utc=frames[-1][2],
                             slate_tick_statistics=summary, memory=samples.copy()))
+        if residency:
+            unreal.log(f"UCCB resource diagnostic start: {profile}")
+            system.execute_console_command(world, "ListTextures STREAMING -CSV")
+            system.execute_console_command(world, "rhi.DumpMemory")
+            unreal.log(f"UCCB resource diagnostic end: {profile}")
         frames.clear()
         samples.clear()
         if len(results) == len(order):
             finish()
             return
         cvars(original | profiles.get(order[len(results)], {}))
+        if release_pins:
+            set_fixture_pins(order[len(results)] != "memory_saving")
         started = time.perf_counter()
         last_sample = 0
     except Exception as exc:
@@ -225,5 +284,7 @@ def tick(delta):
 
 
 cvars(original | profiles.get(control, {}))
+if release_pins:
+    set_fixture_pins(True)
 unreal.EditorPythonScripting.set_keep_python_script_alive(True)
 handle = unreal.register_slate_post_tick_callback(tick)

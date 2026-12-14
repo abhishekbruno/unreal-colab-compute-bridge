@@ -12,6 +12,7 @@ import time
 
 from uccb.capture import cpu_times, cpu_utilization, ram
 from uccb.ledger import Ledger
+from uccb.residency_report import summarize as summarize_residency
 from uccb.vram import telemetry
 
 STATIC = Path(__file__).with_name("dashboard_static")
@@ -32,7 +33,7 @@ def benchmark_snapshot(path):
     baseline_end = None
     for trial in report["trials"][:12]:
         profile = trial["profile"]
-        if profile not in {"baseline", "eco", "balanced", "adaptive", "restored",
+        if profile not in {"baseline", "eco", "balanced", "adaptive", "restored", "memory_saving",
                            "screen_percentage_only", "shadows_only", "effects_only"}:
             continue
         samples = [sample["local"] for sample in trial["memory"]
@@ -55,7 +56,7 @@ def benchmark_snapshot(path):
 
 
 class Dashboard:
-    def __init__(self, root, interval=1, benchmark=None):
+    def __init__(self, root, interval=1, benchmark=None, resource_log=None):
         self.database = root.resolve() / "ledger.sqlite3"
         self.interval = interval
         self.lock = Lock()
@@ -63,6 +64,10 @@ class Dashboard:
         self.next_sample = 0
         self.previous_cpu = None
         self.benchmark = benchmark_snapshot(benchmark)
+        self.residency = {}
+        if resource_log is not None:
+            with resource_log.open(encoding="utf-8-sig", errors="replace") as stream:
+                self.residency = {mode: report["resident_kib"] for mode, report in summarize_residency(stream).items()}
 
     def ledger_snapshot(self):
         if not self.database.is_file():
@@ -103,7 +108,7 @@ class Dashboard:
                     sampled_utc=datetime.now(timezone.utc).isoformat(),
                     interval_seconds=self.interval, gpu=gpu, ram=memory, ledger=ledger,
                     cpu_percent=cpu_utilization(self.previous_cpu, current_cpu),
-                    unreal=None, colab=None, benchmark=self.benchmark,
+                    unreal=None, colab=None, benchmark=self.benchmark, residency=self.residency,
                 )
                 self.previous_cpu = current_cpu
                 self.serial += 1
@@ -166,9 +171,9 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def serve(root, port, interval, benchmark=None):
+def serve(root, port, interval, benchmark=None, resource_log=None):
     with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
-        server.dashboard = Dashboard(root, interval, benchmark)
+        server.dashboard = Dashboard(root, interval, benchmark, resource_log)
         server.streams = BoundedSemaphore(4)
         print(f"UCCB Control Center: http://127.0.0.1:{server.server_port}/", flush=True)
         try:
@@ -183,10 +188,11 @@ def main():
     parser.add_argument("--port", type=int, default=8768)
     parser.add_argument("--interval", type=float, default=1)
     parser.add_argument("--benchmark", type=Path, help="Optional historical PerformanceLab JSON receipt")
+    parser.add_argument("--resource-log", type=Path, help="Optional PerformanceLab texture diagnostics log")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535 or not 1 <= args.interval <= 10:
         parser.error("Use a valid port and a 1–10 second sampling interval")
-    serve(args.root, args.port, args.interval, args.benchmark)
+    serve(args.root, args.port, args.interval, args.benchmark, args.resource_log)
 
 
 if __name__ == "__main__":
