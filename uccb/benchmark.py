@@ -1,0 +1,59 @@
+"""Summarize matched A/B/C/D benchmark trials from measured CSV inputs."""
+import argparse
+import csv
+import json
+import math
+from collections import defaultdict
+from statistics import median
+from pathlib import Path
+
+MATCH = ("scene_hash", "engine_build", "camera_hash", "resolution", "warmup_seconds",
+         "background_profile", "asset_count")
+METRICS = ("vram_peak_mb", "vram_median_mb", "budget_mb", "ram_peak_mb", "cpu_peak_percent",
+           "frame_median_ms", "frame_p95_ms", "frame_p99_ms", "fps_median", "local_seconds",
+           "cloud_seconds", "transfer_seconds", "wall_seconds", "cloud_peak_bytes",
+           "compute_units", "triangles")
+
+
+def summarize(rows):
+    grouped = defaultdict(list)
+    seen = set()
+    conditions = set()
+    for row in rows:
+        scenario = row["scenario"]
+        key = scenario, row["run"]
+        if (scenario not in "ABCD" or len(scenario) != 1 or not row["run"] or key in seen
+                or not row["quality_profile"] or any(not row[field] for field in MATCH)):
+            raise ValueError("Invalid trial metadata or duplicate trial")
+        seen.add(key)
+        conditions.add(tuple(row[field] for field in MATCH))
+        values = {}
+        for name in METRICS:
+            raw = row.get(name)
+            value = float(raw) if raw not in (None, "", "null") else None
+            if value is not None and (not math.isfinite(value) or value < 0):
+                raise ValueError(f"Invalid measured value for {name}")
+            values[name] = value
+        grouped[scenario].append((row["quality_profile"], values))
+    if len(conditions) != 1 or set(grouped) != set("ABCD") or any(len(rows) < 3 for rows in grouped.values()):
+        raise ValueError("Require three or more matched trials in every scenario")
+    profiles = {s: {quality for quality, _ in trials} for s, trials in grouped.items()}
+    if any(len(v) != 1 for v in profiles.values()) or profiles["A"] != profiles["B"]:
+        raise ValueError("Require a consistent profile per condition and equivalent A/B profiles")
+    result = {}
+    for scenario, trials in sorted(grouped.items()):
+        metrics = {}
+        for name in METRICS:
+            values = [trial[name] for _, trial in trials if trial[name] is not None]
+            metrics[name] = dict(median=median(values) if values else None, measured=len(values))
+        result[scenario] = dict(trials=len(trials), quality_profile=next(iter(profiles[scenario])),
+                                metrics=metrics)
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("trials", type=Path)
+    args = parser.parse_args()
+    with args.trials.open(encoding="utf-8-sig", newline="") as stream:
+        print(json.dumps(summarize(csv.DictReader(stream)), indent=2))

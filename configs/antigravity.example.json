@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "uccb": {
+      "command": "<kit>/.uccb-venv/Scripts/python.exe",
+      "args": ["-B", "<kit>/uccb_stdio.py", "--root", "<kit>/.uccb-data"]
+    }
+  }
+}

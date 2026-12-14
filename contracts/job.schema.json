@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "job_id",
+    "spec"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "job_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{32}$"
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recipe",
+        "size",
+        "seed",
+        "backend"
+      ],
+      "properties": {
+        "recipe": {
+          "enum": [
+            "terrain",
+            "texture",
+            "crate",
+            "pbr_texture",
+            "heightfield_lods"
+          ]
+        },
+        "size": {
+          "type": "integer"
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "backend": {
+          "enum": [
+            "cpu",
+            "cuda"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "recipe": {
+                "const": "terrain"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "size": {
+                "enum": [
+                  505,
+                  1009
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "recipe": {
+                "const": "texture"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "size": {
+                "enum": [
+                  512,
+                  1024,
+                  2048
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "recipe": {
+                "const": "crate"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "size": {
+                "enum": [
+                  1
+                ]
+              },
+              "backend": {
+                "const": "cpu"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "recipe": {
+                "const": "pbr_texture"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "size": {
+                "enum": [
+                  512,
+                  1024,
+                  2048
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "recipe": {
+                "const": "heightfield_lods"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "size": {
+                "enum": [
+                  33,
+                  65
+                ]
+              },
+              "backend": {
+                "const": "cpu"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

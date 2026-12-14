@@ -1,0 +1,246 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "version",
+    "job_id",
+    "job_sha256",
+    "recipe",
+    "backend",
+    "files",
+    "gpu",
+    "peak_torch_allocated_bytes",
+    "seconds",
+    "notes"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "job_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{32}$"
+    },
+    "job_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "recipe": {
+      "enum": [
+        "terrain",
+        "texture",
+        "crate",
+        "pbr_texture",
+        "heightfield_lods"
+      ]
+    },
+    "backend": {
+      "enum": [
+        "cpu",
+        "cuda"
+      ]
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      }
+    },
+    "gpu": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 120
+    },
+    "peak_torch_allocated_bytes": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "seconds": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 3600
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 512
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "recipe": {
+            "const": "terrain"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "files": {
+            "required": [
+              "heightmap.png"
+            ],
+            "propertyNames": {
+              "enum": [
+                "heightmap.png"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "recipe": {
+            "const": "texture"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "files": {
+            "required": [
+              "base_color.png",
+              "height.png",
+              "roughness.png"
+            ],
+            "propertyNames": {
+              "enum": [
+                "base_color.png",
+                "height.png",
+                "roughness.png"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "recipe": {
+            "const": "crate"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "files": {
+            "required": [
+              "crate.obj"
+            ],
+            "propertyNames": {
+              "enum": [
+                "crate.obj"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "recipe": {
+            "const": "pbr_texture"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "files": {
+            "required": [
+              "base_color.png",
+              "height.png",
+              "normal.png",
+              "roughness.png"
+            ],
+            "propertyNames": {
+              "enum": [
+                "base_color.png",
+                "height.png",
+                "normal.png",
+                "roughness.png"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "recipe": {
+            "const": "heightfield_lods"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "files": {
+            "required": [
+              "lod1.obj",
+              "lod2.obj",
+              "normal.png",
+              "source.obj"
+            ],
+            "propertyNames": {
+              "enum": [
+                "lod1.obj",
+                "lod2.obj",
+                "normal.png",
+                "source.obj"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "backend": {
+            "const": "cpu"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "gpu": {
+            "type": "null"
+          },
+          "peak_torch_allocated_bytes": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "backend": {
+            "const": "cuda"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "gpu": {
+            "type": "string"
+          },
+          "peak_torch_allocated_bytes": {
+            "type": "integer"
+          }
+        }
+      }
+    }
+  ]
+}

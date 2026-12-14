@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+.uccb-data/
+.uccb-venv/
+__pycache__/
+*.pyc
+*.zip
+*.sqlite*
+Saved/
+Intermediate/
+DerivedDataCache/
+*.log
+*.uasset
+*.umap
