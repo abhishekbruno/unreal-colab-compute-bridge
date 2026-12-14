@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from uccb.dashboard import Dashboard
 from uccb.ledger import Ledger
-from uccb.presented_frames import summarize_capture
+from uccb.presented_frames import describe_swap_chains, summarize_capture
 
 
 class ControlCenterTests(unittest.TestCase):
@@ -38,3 +38,7 @@ class ControlCenterTests(unittest.TestCase):
         self.assertEqual(result["dropped_presents"], 1)
         self.assertEqual(result["presented"]["fps_average"], 50)
         self.assertEqual(result["displayed"]["fps_average"], 50)
+        chains = describe_swap_chains(rows + [dict(row, msBetweenPresents="0")], 42)
+        self.assertEqual(chains["0xab"]["presents"], 104)
+        self.assertEqual(chains["0xab"]["invalid_intervals"], 1)
+        self.assertEqual(chains["0xaa"]["presents"], 1)

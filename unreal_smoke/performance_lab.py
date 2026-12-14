@@ -5,6 +5,7 @@ import json
 import math
 import os
 from pathlib import Path
+import random
 import re
 import sys
 import time
@@ -24,6 +25,7 @@ cycles = config.get("cycles", 1)
 if type(cycles) is not int or not 1 <= cycles <= 3:
     raise ValueError("PerformanceLab supports one to three cycles")
 control = config.get("fresh_control")
+isolate = config.get("isolate_settings", False)
 if control not in (None, "baseline", "eco", "balanced") or control and cycles != 1:
     raise ValueError("A fresh-process control requires one selected profile")
 if (folder / "preliminary.json").exists():
@@ -48,6 +50,13 @@ profiles = {
     "balanced": {"r.Editor.Viewport.ScreenPercentageMode.RealTime": 0,
                  "r.Editor.Viewport.ScreenPercentage": 80, "sg.ShadowQuality": 2, "sg.EffectsQuality": 2},
 }
+if isolate:
+    profiles.update({
+        "screen_percentage_only": {"r.Editor.Viewport.ScreenPercentageMode.RealTime": 0,
+                                   "r.Editor.Viewport.ScreenPercentage": 65},
+        "shadows_only": {"sg.ShadowQuality": 1},
+        "effects_only": {"sg.EffectsQuality": 1},
+    })
 keys = sorted(set().union(*profiles.values()))
 original = {key: system.get_console_variable_int_value(key) for key in keys}
 changes = []
@@ -129,8 +138,16 @@ manifest = {
 }
 (folder / "scene-manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 results, frames, samples = [], [], []
-order = [control] if control else ["baseline", "eco", "balanced", "restored"] * cycles
+if isolate:
+    if control or cycles != 1:
+        raise ValueError("Isolated settings require a single cycle and no fresh control")
+    settings = ["screen_percentage_only", "shadows_only", "effects_only"]
+    random.Random(42).shuffle(settings)
+    order = ["baseline"] + [item for setting in settings for item in (setting, "restored")]
+else:
+    order = [control] if control else ["baseline", "eco", "balanced", "restored"] * cycles
 started = time.perf_counter()
+setup_deadline = started + 45
 last_sample = 0
 handle = None
 
@@ -156,14 +173,19 @@ def finish(error=None):
 
 
 def tick(delta):
-    global started, last_sample
+    global started, last_sample, viewport
     try:
+        now = time.perf_counter()
         current_size = editor.get_level_viewport_size()
         if (current_size.x, current_size.y) != (viewport.x, viewport.y):
-            raise RuntimeError("Viewport resized during the trial")
+            if results or frames or now >= setup_deadline or min(current_size.x, current_size.y) < 100:
+                raise RuntimeError("Viewport resized during the trial")
+            viewport = current_size
+            manifest["viewport"] = [viewport.x, viewport.y]
+            (folder / "scene-manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+            started = now
         if not 0 < delta < 10:
             raise RuntimeError("Invalid Slate tick interval")
-        now = time.perf_counter()
         elapsed = now - started
         profile = order[len(results)]
         phase = min(1, max(0, (elapsed - 8) / 8)) * math.tau
@@ -175,7 +197,7 @@ def tick(delta):
         if elapsed < 8:
             return
         stamp = datetime.now(timezone.utc).isoformat()
-        cycle = len(results) // 4 + 1
+        cycle = 1 if isolate else len(results) // 4 + 1
         frames.append([cycle, profile, stamp, os.getpid(), "Unreal Slate post-tick delta", delta * 1000])
         if elapsed - last_sample >= 1:
             local = process_memory(*luid)

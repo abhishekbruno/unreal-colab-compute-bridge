@@ -29,3 +29,13 @@ The lab completed three measured windows before aborting on a viewport
 resize. DXGI local peaks were 796.68 MiB at Baseline, 802.04 MiB at Eco and
 999.96 MiB at Balanced. The receipt verifies settings restoration. The raw
 PresentMon CSV and lab timing and memory receipts remain in local lab output.
+
+Use `python -m uccb.presented_frames FILE --pid PID --list-chains` to inventory
+each surface without assigning viewport identity. In this recording the two
+long-lived surfaces overlapped. One logged mostly Hardware Composed:
+Independent Flip, and the other logged exclusively Composed: Flip.
+Two 239-present surfaces ended before the first measured benchmark interval.
+Neither the count nor the presentation mode maps a surface to a viewport.
+Future correlation needs an independently verified window or swap-chain
+identity, ideally a controlled standalone presentation surface with QPC
+timestamps logged on both sides.

@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import sqlite3
+from statistics import fmean
 from threading import BoundedSemaphore, Lock
 import time
 
@@ -28,15 +29,27 @@ def benchmark_snapshot(path):
         raise ValueError("PerformanceLab receipt exceeds two megabytes")
     report = json.loads(payload)
     trials = []
+    baseline_end = None
     for trial in report["trials"][:12]:
         profile = trial["profile"]
-        if profile not in {"baseline", "eco", "balanced", "adaptive", "restored"}:
+        if profile not in {"baseline", "eco", "balanced", "adaptive", "restored",
+                           "screen_percentage_only", "shadows_only", "effects_only"}:
             continue
-        memory = [sample["local"]["used_bytes"] for sample in trial["memory"]
-                  if sample["local"]["source"] == "DXGI local segment, calling process"]
+        samples = [sample["local"] for sample in trial["memory"]
+                   if sample["local"]["source"] == "DXGI local segment, calling process"]
+        memory = [sample["used_bytes"] / 1024**2 for sample in samples]
+        pressure = [100 * sample["used_bytes"] / sample["budget_bytes"]
+                    for sample in samples if sample.get("budget_bytes", 0) > 0]
+        final = memory[-1] if memory else None
+        if profile == "baseline":
+            baseline_end = final
+        delta = final - baseline_end if None not in (final, baseline_end) else None
         stats = trial["slate_tick_statistics"] or {}
         trials.append(dict(profile=profile, cycle=trial.get("cycle", 1),
-                           peak_mib=max(memory) / 1024**2 if memory else None,
+                           peak_mib=max(memory) if memory else None,
+                           average_mib=fmean(memory) if memory else None, final_mib=final,
+                           peak_budget_percent=max(pressure) if pressure else None,
+                           final_delta_mib=delta,
                            slate_tick_hz=stats.get("fps_average"), presented_fps=None))
     return trials
 

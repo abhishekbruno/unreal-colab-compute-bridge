@@ -18,3 +18,14 @@ there is a verified live editor adapter. Live Colab status, progress
 percentages, Unreal import status, presented FPS and per-process GPU memory
 remain unavailable on the dashboard until their live producers are connected.
 The historical table labels Slate separately from presented FPS.
+
+## Rendering control scope
+
+- Immediate controls include verified viewport screen percentage and effects
+  or shadow quality settings. Treat these as rendering workload controls
+  until measurements show a residency change.
+- Memory controls include texture residency, development proxies and
+  eligible streaming regions. They require separate before-and-after
+  measurements and project-aware restore operations.
+- Restart-dependent settings require operator authorization and review of
+  unsaved projects. The Control Center does not launch an editor restart.

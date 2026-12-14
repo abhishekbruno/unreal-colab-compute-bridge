@@ -80,7 +80,9 @@ function showBenchmark(trials) {
   byId("benchmark-status").textContent = "Historical PerformanceLab receipt";
   byId("benchmark-rows").replaceChildren(...trials.map(trial => {
     const row = document.createElement("tr");
-    for (const value of [trial.profile, trial.cycle, number(trial.peak_mib, " MiB"),
+    for (const value of [trial.profile.replaceAll("_", " "), trial.cycle, number(trial.peak_mib, " MiB"),
+      number(trial.average_mib, " MiB"), number(trial.final_mib, " MiB"),
+      number(trial.final_delta_mib, " MiB"), number(trial.peak_budget_percent, "%"),
       number(trial.slate_tick_hz, " Hz"), number(trial.presented_fps, " FPS")]) {
       row.insertCell().textContent = value;
     }
