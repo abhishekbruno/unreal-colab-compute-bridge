@@ -1,0 +1,15 @@
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#0d1217;color:#e8edf2}
+*{box-sizing:border-box}body{margin:0}main{max-width:1100px;margin:auto;padding:clamp(16px,4vw,42px)}
+header,nav{display:flex;align-items:center;gap:16px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #2b3642}
+h1{font-size:clamp(1.45rem,4vw,2.2rem);letter-spacing:-.04em}h2{font-size:1.15rem}h3{font-size:.88rem;color:#bac6d2;margin:0 0 12px}
+nav{padding:16px 0}a{color:#9dcaff}a:focus-visible{outline:2px solid #77e8ab;outline-offset:4px}
+#connection{color:#77e8ab}section{margin-block:12px 24px}.metrics,.services{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+article,.services section,#jobs,#activity{border:1px solid #263340;background:#151e26;border-radius:12px;padding:16px}
+article strong{display:block;font-size:1.35rem;font-variant-numeric:tabular-nums}article small{color:#aebdca}
+progress{display:block;width:100%;height:9px;accent-color:#67df9e;margin-block:10px}#vram-bar{accent-color:#f6a45d}
+#sample,p,dt{color:#b2bec9}dl{margin:12px 0 0}dd{margin:3px 0 12px}#cloud h2{color:#9dcaff}
+.table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.9rem}td,th{text-align:left;padding:9px;border-bottom:1px solid #2b3642}
+li{margin-block:8px;font-size:.9rem;overflow-wrap:anywhere}
+#history{width:100%;height:85px;margin-top:12px;border-bottom:1px solid #2b3642}
+fieldset{border:1px solid #405060;border-radius:6px}#benchmarks{border:1px solid #263340;background:#151e26;border-radius:12px;padding:16px}
+@media(max-width:560px){.services{grid-template-columns:1fr}article{padding:12px}article strong{font-size:1rem}}

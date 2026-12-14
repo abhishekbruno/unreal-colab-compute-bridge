@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UCCB Control Center</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+<main>
+  <header><h1>UCCB Control Center</h1><span id="connection" role="status">Connecting</span></header>
+  <nav aria-label="Sections"><a href="#hardware">Hardware</a><a href="#jobs">Jobs</a><a href="#unreal">Unreal</a><a href="#cloud">Colab</a><a href="#benchmarks">Benchmarks</a><a href="#activity">Activity</a></nav>
+  <section id="hardware">
+    <h2>Local hardware</h2>
+    <div class="metrics">
+      <article><h3>CPU utilization</h3><strong id="cpu">Unavailable</strong><progress id="cpu-bar" max="100" aria-label="CPU utilization"></progress></article>
+      <article><h3>Physical RAM</h3><strong id="ram">Unavailable</strong><progress id="ram-bar" max="100" aria-label="RAM utilization"></progress></article>
+      <article><h3>GPU utilization</h3><strong id="gpu">Unavailable</strong><progress id="gpu-bar" max="100" aria-label="GPU utilization"></progress><small id="adapter"></small></article>
+      <article><h3>Dedicated VRAM <small>Device-wide</small></h3><strong id="vram">Unavailable</strong><progress id="vram-bar" max="100" aria-label="Dedicated VRAM utilization"></progress></article>
+      <article><h3>GPU temperature</h3><strong id="temperature">Unavailable</strong></article>
+      <article><h3>GPU power</h3><strong id="power">Unavailable</strong></article>
+    </div>
+    <canvas id="history" width="900" height="85" aria-label="Recent GPU utilization trend"></canvas>
+    <p id="sample">Waiting for the first sample</p>
+  </section>
+  <div class="services">
+    <section id="unreal"><h2>Unreal Engine</h2><p>Live editor connection unavailable</p><dl><dt>Project and level</dt><dd>Unavailable</dd><dt>Presented FPS and frame times</dt><dd>Unavailable</dd><dt>Process GPU memory and DXGI budget</dt><dd>Unavailable</dd><dt>Active rendering mode</dt><dd>Unavailable</dd></dl><fieldset disabled><legend>Rendering control</legend><label for="mode">Profile</label> <select id="mode"><option>Baseline</option><option>Eco</option><option>Balanced</option><option>Adaptive</option><option>Cinematic</option></select> <button>Apply</button> <button>Restore</button> <button>Emergency stop</button></fieldset></section>
+    <section id="cloud"><h2>Google Colab</h2><p>Live runtime connection unavailable</p><dl><dt>Authentication</dt><dd>Unavailable</dd><dt>Remote processes and hardware</dt><dd>Unavailable</dd><dt>Live transfer progress</dt><dd>Unavailable</dd></dl></section>
+  </div>
+  <section id="jobs"><h2>Job queue</h2><p id="job-status">Waiting for the ledger</p><div class="table"><table><thead><tr><th>Job</th><th>Recipe</th><th>Backend</th><th>Stage</th><th>Progress</th><th>Verified files</th></tr></thead><tbody id="job-rows"></tbody></table></div></section>
+  <section id="benchmarks"><h2>Historical benchmarks</h2><p id="benchmark-status">No receipt selected</p><div class="table"><table><thead><tr><th>Profile</th><th>Cycle</th><th>Peak local memory</th><th>Slate tick rate</th><th>Presented FPS</th></tr></thead><tbody id="benchmark-rows"></tbody></table></div></section>
+  <section id="activity"><h2>Job activity</h2><ol id="events"></ol></section>
+</main>
+</body>
+</html>

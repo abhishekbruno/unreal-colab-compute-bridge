@@ -19,10 +19,18 @@ project = Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.get_proje
 folder = project.parent
 if project.name != "UCCB_PerformanceLab.uproject" or not (folder / "uccb-lab.json").is_file():
     raise RuntimeError("Expected the disposable PerformanceLab project")
+config = json.loads((folder / "uccb-lab.json").read_text(encoding="utf-8-sig"))
+cycles = config.get("cycles", 1)
+if type(cycles) is not int or not 1 <= cycles <= 3:
+    raise ValueError("PerformanceLab supports one to three cycles")
+control = config.get("fresh_control")
+if control not in (None, "baseline", "eco", "balanced") or control and cycles != 1:
+    raise ValueError("A fresh-process control requires one selected profile")
 if (folder / "preliminary.json").exists():
     raise RuntimeError("Use a fresh lab directory for each run")
 
 editor = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+level_editor = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 world = editor.get_editor_world()
 world_name = world.get_path_name() if world else ""
 if not world_name.startswith("/Temp/Untitled"):
@@ -42,17 +50,22 @@ profiles = {
 }
 keys = sorted(set().union(*profiles.values()))
 original = {key: system.get_console_variable_int_value(key) for key in keys}
+changes = []
 if not 25 <= original["r.Editor.Viewport.ScreenPercentage"] <= 200:
     raise RuntimeError("Editor viewport screen-percentage control unavailable")
 
 
 def cvars(values):
-    current_size = editor.get_level_viewport_size()
-    if editor.get_editor_world() != world or (current_size.x, current_size.y) != (viewport.x, viewport.y):
-        raise RuntimeError("World or viewport changed during the trial")
+    if editor.get_editor_world() != world:
+        raise RuntimeError("World changed during the trial")
     for key, value in values.items():
-        if system.get_console_variable_int_value(key) != value:
+        previous = system.get_console_variable_int_value(key)
+        if previous != value:
+            before = process_memory(*luid)
             system.execute_console_command(world, f"{key} {value}")
+            changes.append(dict(utc=datetime.now(timezone.utc).isoformat(), setting=key,
+                                original=previous, requested=value, before=before,
+                                immediately_after=process_memory(*luid)))
         if system.get_console_variable_int_value(key) != value:
             raise RuntimeError(f"Could not verify {key}")
 
@@ -112,10 +125,11 @@ manifest = {
     "adapter": name,
     "profiles": profiles,
     "original": original,
+    "fresh_control": control,
 }
 (folder / "scene-manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 results, frames, samples = [], [], []
-order = ["baseline", "eco", "balanced", "restored"]
+order = [control] if control else ["baseline", "eco", "balanced", "restored"] * cycles
 started = time.perf_counter()
 last_sample = 0
 handle = None
@@ -133,16 +147,20 @@ def finish(error=None):
         unreal.EditorPythonScripting.set_keep_python_script_alive(False)
     with (folder / "preliminary-frames.csv").open("x", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
-        writer.writerow(["trial", "utc", "pid", "source", "interval_ms"])
+        writer.writerow(["cycle", "trial", "utc", "pid", "source", "interval_ms"])
         for outcome in results:
             writer.writerows(outcome.pop("frames"))
-    summary = {"manifest": manifest, "trials": results, "restored": restoration, "error": error}
+    summary = {"manifest": manifest, "trials": results, "setting_changes": changes,
+               "restored": restoration, "error": error}
     (folder / "preliminary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
 
 def tick(delta):
     global started, last_sample
     try:
+        current_size = editor.get_level_viewport_size()
+        if (current_size.x, current_size.y) != (viewport.x, viewport.y):
+            raise RuntimeError("Viewport resized during the trial")
         if not 0 < delta < 10:
             raise RuntimeError("Invalid Slate tick interval")
         now = time.perf_counter()
@@ -153,11 +171,12 @@ def tick(delta):
             unreal.Vector(2500 * math.cos(phase), 2500 * math.sin(phase), 1250),
             unreal.Rotator(pitch=-25, yaw=180 + math.degrees(phase)),
         )
-        unreal.EditorLevelLibrary.editor_invalidate_viewports()
+        level_editor.editor_invalidate_viewports()
         if elapsed < 8:
             return
         stamp = datetime.now(timezone.utc).isoformat()
-        frames.append([profile, stamp, os.getpid(), "Unreal Slate post-tick delta", delta * 1000])
+        cycle = len(results) // 4 + 1
+        frames.append([cycle, profile, stamp, os.getpid(), "Unreal Slate post-tick delta", delta * 1000])
         if elapsed - last_sample >= 1:
             local = process_memory(*luid)
             shared = process_memory(*luid, shared=True)
@@ -168,7 +187,8 @@ def tick(delta):
         if elapsed < 16:
             return
         summary = frame_statistics(row[-1] for row in frames) if len(frames) >= 100 else None
-        results.append(dict(profile=profile, frame_count=len(frames), frames=frames.copy(),
+        results.append(dict(profile=profile, cycle=cycle, frame_count=len(frames), frames=frames.copy(),
+                            first_sample_utc=frames[0][2], last_sample_utc=frames[-1][2],
                             slate_tick_statistics=summary, memory=samples.copy()))
         frames.clear()
         samples.clear()
@@ -182,6 +202,6 @@ def tick(delta):
         finish(str(exc))
 
 
-cvars(original)
+cvars(original | profiles.get(control, {}))
 unreal.EditorPythonScripting.set_keep_python_script_alive(True)
 handle = unreal.register_slate_post_tick_callback(tick)
