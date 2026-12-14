@@ -13,18 +13,21 @@ def summarize_capture(rows, pid, swap_chain):
     dropped = 0
     matched = 0
     for row in rows:
-        if int(row["ProcessID"]) != pid or int(row["SwapChainAddress"], 16) != swap_chain:
+        fields = {key.casefold(): value for key, value in row.items() if key is not None}
+        if not fields["processid"] or int(fields["processid"]) != pid:
+            continue
+        if int(fields["swapchainaddress"], 16) != swap_chain:
             continue
         matched += 1
         if matched > 1:
-            intervals.append(float(row["MsBetweenPresents"]))
-        disposition = row["Dropped"]
+            intervals.append(float(fields["msbetweenpresents"]))
+        disposition = fields["dropped"]
         if disposition not in ("0", "1"):
             raise ValueError("PresentMon Dropped column must contain 0 or 1")
         if disposition == "1":
             dropped += 1
-        elif matched > 1 and row.get("MsBetweenDisplayChange") not in (None, "", "NA", "N/A"):
-            value = float(row["MsBetweenDisplayChange"])
+        elif matched > 1 and fields.get("msbetweendisplaychange") not in (None, "", "NA", "N/A"):
+            value = float(fields["msbetweendisplaychange"])
             if value > 0:
                 displayed.append(value)
     return dict(source="PresentMon v1 CSV", pid=pid, swap_chain=hex(swap_chain),

@@ -24,3 +24,22 @@ reported local budget of 3,367.70 MiB. Baseline peaked at 796.68 MiB and Eco
 peaked at 735.89 MiB. Both restored verified console settings. This single
 pair represents a 60.79 MiB (7.6%) difference on the primitive workload.
 It does not establish repeatability or representative-scene savings.
+
+## Repeated switching
+
+The next disposable process produced 11 trial windows. DXGI local-segment
+peaks are in MiB.
+
+| Cycle | Baseline | Eco | Balanced | Restored |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 797.06 | 802.27 | 908.77 | 908.77 |
+| 2 | 908.77 | 908.77 | 908.77 | 908.77 |
+| 3 | 908.77 | 908.77 | 1,337.89 | Unavailable |
+
+The first two cycles plateaued at the elevated allocation. The third cycle
+ended after the disposable world changed during restoration. Its receipt
+records restoration failure and the editor shut down. This run reproduces
+retention after a profile switch, with a different magnitude than the earlier
+210 MiB increase. The fresh-process controls use less memory than the warm
+process and the existing samples do not distinguish cache, delayed release,
+or another resource-lifetime cause. No leak has been established.

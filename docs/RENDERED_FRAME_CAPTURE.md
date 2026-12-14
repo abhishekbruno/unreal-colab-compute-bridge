@@ -15,3 +15,17 @@ chain using separate observation before reporting FPS. Then use
 The parser ignores other PIDs and swap chains, drops the first interval at the
 capture boundary and reports displayed intervals only when at least 100
 observations are available. Slate callback timings are independent diagnostics.
+
+## Approved elevated capture
+
+The elevated trace recorded 6,125 presents for the disposable Unreal PID
+across six swap chains. The two highest-volume chains did not pass strict
+positive-interval validation for the entire trace. Two other chains each
+contained 239 presents and yielded 56.57 and 56.71 presented FPS. Neither
+chain was identified as the viewport. These values are diagnostic and
+cannot establish rendered FPS for a profile.
+
+The lab completed three measured windows before aborting on a viewport
+resize. DXGI local peaks were 796.68 MiB at Baseline, 802.04 MiB at Eco and
+999.96 MiB at Balanced. The receipt verifies settings restoration. The raw
+PresentMon CSV and lab timing and memory receipts remain in local lab output.

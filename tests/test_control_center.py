@@ -28,10 +28,10 @@ class ControlCenterTests(unittest.TestCase):
             self.assertIsNone(snapshot["unreal"])
 
     def test_presented_frames_keep_processes_and_swap_chains_separate(self):
-        row = dict(ProcessID="42", SwapChainAddress="0xAB", MsBetweenPresents="20",
-                   MsBetweenDisplayChange="20", Dropped="0")
-        rows = [row] * 102 + [dict(row, ProcessID="43", MsBetweenPresents="2"),
-                              dict(row, SwapChainAddress="0xAA", MsBetweenPresents="2"),
+        row = dict(ProcessID="42", SwapChainAddress="0xAB", msBetweenPresents="20",
+                   msBetweenDisplayChange="20", Dropped="0")
+        rows = [row] * 102 + [dict(row, ProcessID="43", msBetweenPresents="2"),
+                              dict(row, SwapChainAddress="0xAA", msBetweenPresents="2"),
                               dict(row, Dropped="1")]
         result = summarize_capture(rows, 42, 0xAB)
         self.assertEqual(result["matched_presents"], 103)
